@@ -1,0 +1,219 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: userId (matches auth.uid)
+    // Fields:
+    //   - id: string (required) - User ID
+    //   - email: string (required, email format) - User email
+    //   - plan: string (required, enum: free, basic, pro) - Subscription plan
+    //   - is_admin: bool (optional) - Admin status
+    //   - created_at: timestamp (optional) - Creation time
+    //
+    // Collection: apps
+    // Document ID: appId (auto-generated)
+    // Fields:
+    //   - user_id: string (required) - Owner's user ID
+    //   - name: string (required, max 100 chars) - App name
+    //   - url: string (required, valid URL) - Website URL
+    //   - package_name: string (optional) - Android package name
+    //   - version: string (optional) - App version
+    //   - version_code: int (optional) - Version code
+    //   - created_at: timestamp (optional) - Creation time
+    //   - updated_at: timestamp (optional) - Update time
+    //
+    // Collection: builds
+    // Document ID: buildId (auto-generated)
+    // Fields:
+    //   - app_id: string (required) - Reference to app
+    //   - user_id: string (required) - Owner's user ID
+    //   - platform: string (required, enum) - Target platform
+    //   - status: string (required, enum) - Build status
+    //   - progress: int (optional) - 0-100
+    //   - download_url: string (optional) - URL to artifact
+    //   - logs: string (optional) - Build logs
+    //   - created_at: timestamp (optional) - Creation time
+    //
+    // Collection: app_versions
+    // Document ID: versionId (auto-generated)
+    // Fields:
+    //   - app_id: string (required) - Reference to app
+    //   - user_id: string (required) - Owner's user ID
+    //   - build_id: string (optional) - Reference to build
+    //   - version_tag: string (required) - Version tag (e.g., 1.0.0)
+    //   - config_snapshot: string (required) - JSON string of app config
+    //   - download_url: string (optional) - URL to artifact
+    //   - created_at: timestamp (optional) - Creation time
+    //
+    // Collection: notifications
+    // Document ID: notificationId (auto-generated)
+    // Fields:
+    //   - user_id: string (required) - Owner's user ID
+    //   - title: string (required) - Notification title
+    //   - message: string (required) - Notification message
+    //   - type: string (required, enum) - info, success, warning, error
+    //   - is_read: bool (required) - Read status
+    //   - created_at: timestamp (optional) - Creation time
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        (
+          request.auth.token.email == "bubuyesuf@gmail.com" ||
+          (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+           get(/databases/$(database)/documents/users/$(request.auth.uid)).data.is_admin == true)
+        );
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidUrl(url) {
+      return url is string && (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return hasRequiredFields(['email', 'plan']) &&
+             isValidEmail(data.email) &&
+             data.plan in ['free', 'basic', 'pro'] &&
+             (!('is_admin' in data) || data.is_admin is bool);
+    }
+
+    function isValidApp(data) {
+      return hasRequiredFields(['user_id', 'name', 'url']) &&
+             data.user_id == request.auth.uid &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             isValidUrl(data.url) && data.url.size() < 500 &&
+             (!('package_name' in data) || (data.package_name is string && data.package_name.size() < 100)) &&
+             (!('version' in data) || (data.version is string && data.version.size() < 20)) &&
+             (!('version_code' in data) || data.version_code is int);
+    }
+
+    function isValidBuild(data) {
+      return hasRequiredFields(['app_id', 'user_id', 'platform', 'status']) &&
+             data.user_id == request.auth.uid &&
+             data.platform in ['android_apk', 'android_aab', 'ios_ipa', 'pwa'] &&
+             data.status in ['queued', 'building', 'completed', 'failed'] &&
+             (!('progress' in data) || (data.progress is int && data.progress >= 0 && data.progress <= 100)) &&
+             (!('download_url' in data) || (isValidUrl(data.download_url) && data.download_url.size() < 1000)) &&
+             (!('logs' in data) || (data.logs is string && data.logs.size() < 100000));
+    }
+
+    function isValidAppVersion(data) {
+      return hasRequiredFields(['app_id', 'user_id', 'version_tag', 'config_snapshot']) &&
+             data.user_id == request.auth.uid &&
+             data.app_id is string &&
+             data.version_tag is string && data.version_tag.size() > 0 && data.version_tag.size() < 50 &&
+             data.config_snapshot is string && data.config_snapshot.size() > 0 && data.config_snapshot.size() < 50000 &&
+             (!('build_id' in data) || data.build_id is string) &&
+             (!('download_url' in data) || (isValidUrl(data.download_url) && data.download_url.size() < 1000));
+    }
+
+    function isValidNotification(data) {
+      return hasRequiredFields(['user_id', 'title', 'message', 'type', 'is_read']) &&
+             data.user_id == request.auth.uid &&
+             data.title is string && data.title.size() > 0 && data.title.size() < 200 &&
+             data.message is string && data.message.size() > 0 && data.message.size() < 1000 &&
+             data.type in ['info', 'success', 'warning', 'error'] &&
+             data.is_read is bool;
+    }
+
+    // ===============================================================
+    // Match Rules
+    // ===============================================================
+
+    // Default deny
+    match /{path=**} {
+      allow read, write: if false;
+    }
+
+    // User profiles
+    match /users/{userId} {
+      allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+      
+      allow create: if isAuthenticated() && request.auth.uid == userId && isValidUser(request.resource.data) &&
+                    (!('is_admin' in request.resource.data) || request.resource.data.is_admin == false || isAdmin());
+      
+      allow update: if isAuthenticated() && (request.auth.uid == userId || isAdmin()) && isValidUser(request.resource.data) &&
+                    (isAdmin() || (request.resource.data.plan == resource.data.plan && request.resource.data.is_admin == resource.data.is_admin));
+      
+      allow delete: if isAdmin();
+    }
+
+    // App configurations
+    match /apps/{appId} {
+      allow read: if isAuthenticated() && (resource.data.user_id == request.auth.uid || isAdmin());
+      
+      allow create: if isAuthenticated() && isValidApp(request.resource.data);
+      
+      allow update: if isAuthenticated() && (resource.data.user_id == request.auth.uid || isAdmin()) && isValidApp(request.resource.data);
+      
+      allow delete: if isAuthenticated() && (resource.data.user_id == request.auth.uid || isAdmin());
+    }
+
+    // Build jobs
+    match /builds/{buildId} {
+      allow read: if isAuthenticated() && (resource.data.user_id == request.auth.uid || isAdmin());
+      
+      allow create: if isAuthenticated() && isValidBuild(request.resource.data);
+      
+      // Admins or owners can update status/progress/logs
+      allow update: if isAuthenticated() && (resource.data.user_id == request.auth.uid || isAdmin()) && isValidBuild(request.resource.data);
+      
+      allow delete: if isAdmin();
+    }
+
+    // App versions
+    match /app_versions/{versionId} {
+      allow read: if isAuthenticated() && (resource.data.user_id == request.auth.uid || isAdmin());
+      
+      allow create: if isAuthenticated() && isValidAppVersion(request.resource.data);
+      
+      allow update: if isAuthenticated() && (resource.data.user_id == request.auth.uid || isAdmin()) && isValidAppVersion(request.resource.data);
+      
+      allow delete: if isAuthenticated() && (resource.data.user_id == request.auth.uid || isAdmin());
+    }
+
+    // Notifications
+    match /notifications/{notificationId} {
+      allow read: if isAuthenticated() && (resource.data.user_id == request.auth.uid || isAdmin());
+      
+      allow create: if isAuthenticated() && isValidNotification(request.resource.data);
+      
+      allow update: if isAuthenticated() && (resource.data.user_id == request.auth.uid || isAdmin()) && isValidNotification(request.resource.data);
+      
+      allow delete: if isAuthenticated() && (resource.data.user_id == request.auth.uid || isAdmin());
+    }
+  }
+}

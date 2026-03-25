@@ -1,0 +1,102 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile and plan information",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "plan": { "type": "string", "enum": ["free", "basic", "pro"] },
+        "is_admin": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "email", "plan"]
+    },
+    "App": {
+      "title": "App",
+      "description": "Application configuration for Web2APK conversion",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string" },
+        "name": { "type": "string" },
+        "url": { "type": "string", "format": "uri" },
+        "icon_url": { "type": "string", "format": "uri" },
+        "theme_color": { "type": "string" },
+        "package_name": { "type": "string" },
+        "version": { "type": "string" },
+        "version_code": { "type": "integer" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["user_id", "name", "url"]
+    },
+    "Build": {
+      "title": "Build",
+      "description": "Build job information and status",
+      "type": "object",
+      "properties": {
+        "app_id": { "type": "string" },
+        "user_id": { "type": "string" },
+        "platform": { "type": "string", "enum": ["android_apk", "android_aab", "ios_ipa", "pwa"] },
+        "status": { "type": "string", "enum": ["queued", "building", "completed", "failed"] },
+        "progress": { "type": "integer" },
+        "download_url": { "type": "string", "format": "uri" },
+        "logs": { "type": "string" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["app_id", "user_id", "platform", "status"]
+    },
+    "AppVersion": {
+      "title": "AppVersion",
+      "description": "Saved version of an app configuration",
+      "type": "object",
+      "properties": {
+        "app_id": { "type": "string" },
+        "user_id": { "type": "string" },
+        "build_id": { "type": "string" },
+        "version_tag": { "type": "string" },
+        "config_snapshot": { "type": "string" },
+        "download_url": { "type": "string", "format": "uri" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["app_id", "user_id", "version_tag", "config_snapshot"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User notification",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "type": { "type": "string", "enum": ["info", "success", "warning", "error"] },
+        "is_read": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["user_id", "title", "message", "type", "is_read"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profiles"
+    },
+    "/apps/{appId}": {
+      "schema": "App",
+      "description": "App configurations"
+    },
+    "/builds/{buildId}": {
+      "schema": "Build",
+      "description": "Build jobs"
+    },
+    "/app_versions/{versionId}": {
+      "schema": "AppVersion",
+      "description": "Saved app versions"
+    },
+    "/notifications/{notificationId}": {
+      "schema": "Notification",
+      "description": "User notifications"
+    }
+  }
+}
